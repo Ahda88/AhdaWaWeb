@@ -1,0 +1,99 @@
+diff --git a/src/ui/mod.rs b/src/ui/mod.rs
+index 40154fb..1e4a6df 100644
+--- a/src/ui/mod.rs
++++ b/src/ui/mod.rs
+@@ -32,6 +32,7 @@ pub mod picker;
+ pub mod polls;
+ pub mod rail;
+ pub mod settings;
++mod toko;
+ pub mod update;
+ pub mod updates;
+ mod viewfinder;
+@@ -127,6 +128,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
+     update::show(app, ctx);
+     picker::show(app, ctx);
+     dialogs::show(app, ctx);
++    toko::show(app, ctx);
+     image_preview::show(app, ctx);
+     image_preview::show_sticker(app, ctx);
+     call::show(app, ctx);
+diff --git a/src/ui/toko.rs b/src/ui/toko.rs
+new file mode 100644
+index 0000000..df05dd6
+--- /dev/null
++++ b/src/ui/toko.rs
+@@ -0,0 +1,73 @@
++//! Ahda Toko: balasan cepat (F8). Teks hanya masuk ke kotak ketik; staf tetap menekan kirim.
++
++use crate::app::App;
++
++const FILE: &str = "balasan-cepat.txt";
++const AWAL: &str = "Halo, terima kasih sudah menghubungi Ahda Computer & Copy Center. Ada yang bisa kami bantu?\n---\nFile sudah kami terima, mohon tunggu kami cek dulu ya.\n---\nPesanan Anda sudah selesai dan bisa diambil.";
++
++#[derive(Clone, Default)]
++struct Panel {
++    open: bool,
++    items: Vec<String>,
++    cari: String,
++}
++
++pub(super) fn show(app: &mut App, ctx: &egui::Context) {
++    let id = egui::Id::new("ahda_toko");
++    let mut p: Panel = ctx.data_mut(|d| d.get_temp(id)).unwrap_or_default();
++    let path = app.dirs.config.join(FILE);
++    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F8)) {
++        p.open = !p.open;
++        if p.open {
++            // Dibaca ulang tiap dibuka, jadi suntingan di Notepad langsung berlaku.
++            let text = std::fs::read_to_string(&path).unwrap_or_else(|_| AWAL.to_owned());
++            p.items = text
++                .replace("\r\n", "\n")
++                .split("\n---\n")
++                .map(|s| s.trim().to_owned())
++                .filter(|s| !s.is_empty())
++                .collect();
++        }
++    }
++    if p.open && app.current_chat().is_some() {
++        let mut open = true;
++        let mut pick = None;
++        let mut save = false;
++        egui::Window::new("Balasan cepat")
++            .open(&mut open)
++            .default_width(360.0)
++            .show(ctx, |ui| {
++                ui.add(egui::TextEdit::singleline(&mut p.cari).hint_text("Cari template"));
++                let cari = p.cari.to_lowercase();
++                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
++                    for item in p.items.iter().filter(|s| s.to_lowercase().contains(&cari)) {
++                        if ui.button(item).clicked() {
++                            pick = Some(item.clone());
++                        }
++                    }
++                });
++                let draft = app.composer.trim();
++                if !draft.is_empty() && ui.button("Simpan ketikan sebagai template").clicked() {
++                    p.items.push(draft.to_owned());
++                    save = true;
++                }
++            });
++        p.open = open;
++        if save {
++            let written = std::fs::create_dir_all(&app.dirs.config)
++                .and_then(|()| std::fs::write(&path, p.items.join("\n---\n")));
++            if let Err(error) = written {
++                log::warn!("gagal menyimpan balasan cepat: {error}");
++            }
++        }
++        if let Some(text) = pick {
++            if !app.composer.is_empty() {
++                app.composer.push('\n');
++            }
++            app.composer.push_str(&text);
++            app.focus_composer = true;
++            p.open = false;
++        }
++    }
++    ctx.data_mut(|d| d.insert_temp(id, p));
++}
