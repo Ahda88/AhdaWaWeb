@@ -1,0 +1,33 @@
+name: Buat installer Ahda
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: ahda }
+      - uses: actions/checkout@v4
+        with: { repository: crmne/zapfast, path: zapfast, fetch-depth: 0 }
+      - name: Terapkan fitur toko
+        working-directory: zapfast
+        run: |
+          git checkout b4acebe
+          git apply --ignore-whitespace ../ahda/ahda-toko.patch
+          copy ..\ahda\ahda-zapfast.iss .
+        shell: cmd
+      - name: Kompilasi
+        working-directory: zapfast
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          rustup toolchain install 1.98 --profile minimal
+          cargo +1.98 build --release --locked
+      - name: Buat installer
+        working-directory: zapfast
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" ahda-zapfast.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZapFast-Ahda-installer
+          path: zapfast/dist/*.exe
